@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS: PrinterSettings = {
   feedLines: 2,
   batchIntervalMs: 800,
   autoPrintOnScan: false,
+  printerMode: 'bluetooth_58',
 }
 
 export function getStoredStore(): StoreCode {
@@ -52,6 +53,10 @@ export function getPrinterSettings(): PrinterSettings {
         typeof parsed.autoPrintOnScan === 'boolean'
           ? parsed.autoPrintOnScan
           : DEFAULT_SETTINGS.autoPrintOnScan,
+      printerMode:
+        parsed.printerMode === 'desktop_80_2col'
+          ? 'desktop_80_2col'
+          : 'bluetooth_58',
     }
   } catch {
     return DEFAULT_SETTINGS

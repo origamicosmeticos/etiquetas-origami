@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Minus, Pause, Play, Printer, Square, X } from 'lucide-react'
-import type { BatchQueueItem } from '../types/label'
+import type { BatchQueueItem, LabelRenderData, PrinterMode } from '../types/label'
 import { formatBRLValue } from '../utils/formatters'
-import { createRenderedLabelCanvas } from '../utils/labelCanvas'
+import {
+  createDual80mmCanvas,
+  createRenderedLabelCanvas,
+} from '../utils/labelCanvas'
 import { bluetoothPrinter } from '../services/bluetoothPrinter'
+import { printDualCanvasesViaWindows } from '../services/desktopPrinter'
 import { markBatchItemPrinted } from '../services/catalogService'
 
 interface BatchModalProps {
@@ -11,6 +15,7 @@ interface BatchModalProps {
   items: BatchQueueItem[]
   defaultIntervalMs: number
   feedLines: number
+  printerMode: PrinterMode
   btConnected: boolean
   onConnectBluetooth: () => Promise<boolean>
   onClose: () => void
@@ -28,6 +33,7 @@ export function BatchModal({
   items,
   defaultIntervalMs,
   feedLines,
+  printerMode,
   btConnected,
   onConnectBluetooth,
   onClose,
@@ -120,6 +126,51 @@ export function BatchModal({
     const selectedItems = items.filter((item) => edits[String(item.id)]?.included)
     if (selectedItems.length === 0 || totalSelectedLabels === 0) {
       onToast('Selecione ao menos 1 etiqueta para imprimir.', 'error')
+      return
+    }
+
+    // Modo Desktop 80mm (Elgin i9 USB): pareia todas as etiquetas de 2 em 2
+    if (printerMode === 'desktop_80_2col') {
+      setIsPrinting(true)
+      try {
+        const flatLabels: LabelRenderData[] = []
+        for (const item of selectedItems) {
+          const qty = edits[String(item.id)]?.qty ?? item.quantidade
+          for (let c = 0; c < qty; c++) {
+            flatLabels.push({
+              ean: item.ean,
+              descricao: item.descricao,
+              preco: item.preco,
+              is_promo: item.is_promo,
+            })
+          }
+        }
+
+        const strips: HTMLCanvasElement[] = []
+        for (let i = 0; i < flatLabels.length; i += 2) {
+          strips.push(
+            createDual80mmCanvas(flatLabels[i], flatLabels[i + 1] ?? null)
+          )
+        }
+
+        await printDualCanvasesViaWindows(strips)
+
+        for (const item of selectedItems) {
+          await markBatchItemPrinted(item.id)
+          onItemPrinted(item.id)
+        }
+
+        onToast(
+          `Lote enviado (${strips.length} ${strips.length === 1 ? 'tira' : 'tiras'} em 80mm)!`,
+          'success'
+        )
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Erro ao imprimir lote 80mm.'
+        onToast(message, 'error')
+      } finally {
+        setIsPrinting(false)
+      }
       return
     }
 

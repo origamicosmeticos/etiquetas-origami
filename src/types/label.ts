@@ -24,10 +24,13 @@ export interface BatchQueueItem {
   created_at?: string
 }
 
+export type PrinterMode = 'bluetooth_58' | 'desktop_80_2col'
+
 export interface PrinterSettings {
   feedLines: number
   batchIntervalMs: number
   autoPrintOnScan: boolean
+  printerMode: PrinterMode
 }
 
 export interface LabelRenderData {

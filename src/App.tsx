@@ -11,6 +11,7 @@ import {
   bluetoothPrinter,
   isWebBluetoothSupported,
 } from './services/bluetoothPrinter'
+import { printDualCanvasesViaWindows } from './services/desktopPrinter'
 import {
   fetchOpenBeautyFactsName,
   fetchPendingBatches,
@@ -22,8 +23,16 @@ import {
   saveStoredStore,
   upsertCatalogItem,
 } from './services/catalogService'
-import type { BatchQueueItem, PrinterSettings, StoreCode } from './types/label'
-import { createRenderedLabelCanvas } from './utils/labelCanvas'
+import type {
+  BatchQueueItem,
+  LabelRenderData,
+  PrinterSettings,
+  StoreCode,
+} from './types/label'
+import {
+  createDual80mmCanvas,
+  createRenderedLabelCanvas,
+} from './utils/labelCanvas'
 
 interface ToastState {
   id: number
@@ -58,9 +67,15 @@ export function App() {
   const [isSearching, setIsSearching] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
   const [focusPriceSignal, setFocusPriceSignal] = useState(0)
+  const [focusEanSignal, setFocusEanSignal] = useState(0)
+
+  // Fila dupla para modo Desktop 80mm (Elgin i9)
+  const [queuedLeft, setQueuedLeft] = useState<LabelRenderData | null>(null)
 
   const [toast, setToast] = useState<ToastState | null>(null)
   const lookupSeqRef = useRef(0)
+
+  const isDesktop80 = settings.printerMode === 'desktop_80_2col'
 
   const showToast = useCallback(
     (message: string, type: 'info' | 'success' | 'error' = 'info') => {
@@ -93,7 +108,8 @@ export function App() {
   }, [store])
 
   const totalPendingLabels = useMemo(
-    () => batchItems.reduce((sum, item) => sum + Math.max(1, item.quantidade), 0),
+    () =>
+      batchItems.reduce((sum, item) => sum + Math.max(1, item.quantidade), 0),
     [batchItems]
   )
 
@@ -199,7 +215,11 @@ export function App() {
             setFocusPriceSignal((s) => s + 1)
           }
 
-          if (settings.autoPrintOnScan && bluetoothPrinter.isConnected) {
+          if (
+            !isDesktop80 &&
+            settings.autoPrintOnScan &&
+            bluetoothPrinter.isConnected
+          ) {
             const canvas = createRenderedLabelCanvas({
               ean: cleanEan,
               descricao: remote.descricao,
@@ -227,14 +247,35 @@ export function App() {
         }
       }
     },
-    [copies, printCopiesToBluetooth, settings.autoPrintOnScan, showToast]
+    [copies, isDesktop80, printCopiesToBluetooth, settings.autoPrintOnScan, showToast]
   )
 
-  const handlePrintAndSave = async (canvas: HTMLCanvasElement) => {
+  const resetForNextDesktopScan = () => {
+    setEan('')
+    setDescricao('')
+    setPreco(0)
+    setIsPromo(false)
+    setCopies(1)
+    setLastEditStore(undefined)
+    setLastEditAt(undefined)
+    setFocusEanSignal((s) => s + 1)
+  }
+
+  const handlePrintAndSave = async (
+    canvas?: HTMLCanvasElement,
+    forceSingle = false
+  ) => {
     const cleanEan = ean.replace(/\D/g, '')
     if (!cleanEan) {
       showToast('Informe ou bipe um código EAN.', 'error')
       return
+    }
+
+    const currentLabel: LabelRenderData = {
+      ean: cleanEan,
+      descricao: descricao.trim(),
+      preco,
+      is_promo: isPromo,
     }
 
     setIsPrinting(true)
@@ -242,7 +283,7 @@ export function App() {
       // Upsert no Supabase + atualização localStorage
       const { savedRemote, item, error } = await upsertCatalogItem({
         ean: cleanEan,
-        descricao: descricao.trim(),
+        descricao: currentLabel.descricao,
         preco,
         is_promo: isPromo,
         loja_ultima_edicao: store,
@@ -255,7 +296,44 @@ export function App() {
         showToast(`Salvo localmente (Supabase: ${error})`, 'info')
       }
 
-      // Impressão Bluetooth
+      // Fluxo Desktop 80mm (Elgin i9 USB - 2 por linha)
+      if (isDesktop80) {
+        if (!forceSingle && copies === 1 && !queuedLeft) {
+          setQueuedLeft(currentLabel)
+          resetForNextDesktopScan()
+          showToast(
+            '1ª etiqueta salva na fila! Bipe a próxima para fechar o par.',
+            'info'
+          )
+          return
+        }
+
+        const queueToPrint: LabelRenderData[] = []
+        if (queuedLeft) {
+          queueToPrint.push(queuedLeft)
+        }
+        for (let i = 0; i < copies; i++) {
+          queueToPrint.push(currentLabel)
+        }
+
+        const strips: HTMLCanvasElement[] = []
+        for (let i = 0; i < queueToPrint.length; i += 2) {
+          strips.push(
+            createDual80mmCanvas(queueToPrint[i], queueToPrint[i + 1] ?? null)
+          )
+        }
+
+        await printDualCanvasesViaWindows(strips)
+        setQueuedLeft(null)
+        resetForNextDesktopScan()
+        showToast(
+          `Enviado (${strips.length} ${strips.length === 1 ? 'tira' : 'tiras'} 80mm) e ${savedRemote ? 'salvo' : 'salvo localmente'}!`,
+          'success'
+        )
+        return
+      }
+
+      // Fluxo Mobile 58mm Bluetooth
       if (!bluetoothPrinter.isConnected) {
         if (!isWebBluetoothSupported()) {
           showToast(
@@ -270,11 +348,28 @@ export function App() {
         if (!connected) return
       }
 
-      await printCopiesToBluetooth(canvas, copies)
+      const targetCanvas = canvas ?? createRenderedLabelCanvas(currentLabel)
+      await printCopiesToBluetooth(targetCanvas, copies)
       showToast(
         `Impresso ${copies}x e ${savedRemote ? 'salvo no catálogo' : 'salvo localmente'}!`,
         'success'
       )
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao imprimir.'
+      showToast(msg, 'error')
+    } finally {
+      setIsPrinting(false)
+    }
+  }
+
+  const handlePrintQueuedOnly = async () => {
+    if (!queuedLeft) return
+    setIsPrinting(true)
+    try {
+      const strip = createDual80mmCanvas(queuedLeft, null)
+      await printDualCanvasesViaWindows([strip])
+      setQueuedLeft(null)
+      showToast('Etiqueta avulsa enviada para impressão!', 'success')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao imprimir.'
       showToast(msg, 'error')
@@ -288,6 +383,7 @@ export function App() {
       <Header
         store={store}
         onSelectStore={handleSelectStore}
+        printerMode={settings.printerMode}
         btConnected={btConnected}
         btConnecting={btConnecting}
         btDeviceName={btDeviceName}
@@ -296,7 +392,7 @@ export function App() {
       />
 
       {!isSupabaseConfigured && (
-        <div className="mx-auto max-w-lg px-3 pt-2.5">
+        <div className="mx-auto max-w-lg px-3 pt-2.5 lg:max-w-4xl">
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
             Modo offline/local: configure <code className="font-mono font-bold">.env</code> com{' '}
             <code className="font-mono font-bold">VITE_SUPABASE_URL</code> e{' '}
@@ -305,49 +401,67 @@ export function App() {
         </div>
       )}
 
-      <BatchBanner
-        totalLabels={totalPendingLabels}
-        onOpenBatch={() => setBatchModalOpen(true)}
-      />
-
-      <main className="mx-auto max-w-lg space-y-3 px-3 pt-3">
-        <BarcodeScanner
-          ean={ean}
-          onEanChange={setEan}
-          onBarcodeDetected={handleLookupEan}
+      <div className="mx-auto max-w-lg lg:max-w-4xl">
+        <BatchBanner
+          totalLabels={totalPendingLabels}
+          onOpenBatch={() => setBatchModalOpen(true)}
         />
+      </div>
 
-        <LabelForm
-          descricao={descricao}
-          onDescricaoChange={setDescricao}
-          preco={preco}
-          onPrecoChange={setPreco}
-          isPromo={isPromo}
-          onIsPromoChange={setIsPromo}
-          copies={copies}
-          onCopiesChange={setCopies}
-          lastEditStore={lastEditStore}
-          lastEditAt={lastEditAt}
-          isSearching={isSearching}
-          focusPriceSignal={focusPriceSignal}
-        />
+      <main className="mx-auto max-w-lg space-y-3 px-3 pt-3 lg:grid lg:max-w-4xl lg:grid-cols-12 lg:items-start lg:gap-4 lg:space-y-0">
+        <div className="space-y-3 lg:col-span-7">
+          <BarcodeScanner
+            ean={ean}
+            onEanChange={setEan}
+            onBarcodeDetected={handleLookupEan}
+            focusEanSignal={focusEanSignal}
+          />
 
-        <LabelPreview
-          ean={ean}
-          descricao={descricao}
-          preco={preco}
-          isPromo={isPromo}
-          copies={copies}
-          isPrinting={isPrinting}
-          autoPrintOnScan={settings.autoPrintOnScan}
-          onToggleAutoPrint={() =>
-            handleUpdateSettings({
-              ...settings,
-              autoPrintOnScan: !settings.autoPrintOnScan,
-            })
-          }
-          onPrintAndSave={handlePrintAndSave}
-        />
+          <LabelForm
+            descricao={descricao}
+            onDescricaoChange={setDescricao}
+            preco={preco}
+            onPrecoChange={setPreco}
+            isPromo={isPromo}
+            onIsPromoChange={setIsPromo}
+            copies={copies}
+            onCopiesChange={setCopies}
+            lastEditStore={lastEditStore}
+            lastEditAt={lastEditAt}
+            isSearching={isSearching}
+            focusPriceSignal={focusPriceSignal}
+            onPriceEnter={() => {
+              void handlePrintAndSave()
+            }}
+          />
+        </div>
+
+        <div className="lg:sticky lg:top-16 lg:col-span-5">
+          <LabelPreview
+            ean={ean}
+            descricao={descricao}
+            preco={preco}
+            isPromo={isPromo}
+            copies={copies}
+            isPrinting={isPrinting}
+            printerMode={settings.printerMode}
+            queuedLeft={queuedLeft}
+            autoPrintOnScan={settings.autoPrintOnScan}
+            onToggleAutoPrint={() =>
+              handleUpdateSettings({
+                ...settings,
+                autoPrintOnScan: !settings.autoPrintOnScan,
+              })
+            }
+            onPrintAndSave={(canvas, forceSingle) => {
+              void handlePrintAndSave(canvas, forceSingle)
+            }}
+            onPrintQueuedOnly={() => {
+              void handlePrintQueuedOnly()
+            }}
+            onClearQueue={() => setQueuedLeft(null)}
+          />
+        </div>
       </main>
 
       <BatchModal
@@ -355,6 +469,7 @@ export function App() {
         items={batchItems}
         defaultIntervalMs={settings.batchIntervalMs}
         feedLines={settings.feedLines}
+        printerMode={settings.printerMode}
         btConnected={btConnected}
         onConnectBluetooth={connectBluetooth}
         onClose={() => setBatchModalOpen(false)}

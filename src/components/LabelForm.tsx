@@ -15,6 +15,7 @@ interface LabelFormProps {
   lastEditAt?: string
   isSearching?: boolean
   focusPriceSignal: number
+  onPriceEnter?: () => void
 }
 
 export function LabelForm({
@@ -30,6 +31,7 @@ export function LabelForm({
   lastEditAt,
   isSearching,
   focusPriceSignal,
+  onPriceEnter,
 }: LabelFormProps) {
   const priceInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -96,6 +98,12 @@ export function LabelForm({
             value={priceDisplay}
             onChange={(e) => handlePriceChange(e.target.value)}
             onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && onPriceEnter) {
+                e.preventDefault()
+                onPriceEnter()
+              }
+            }}
             className="h-16 w-full bg-transparent text-4xl font-black tracking-tight text-neutral-900 focus:outline-none"
           />
         </div>

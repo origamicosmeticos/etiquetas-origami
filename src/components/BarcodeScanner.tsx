@@ -14,6 +14,7 @@ interface BarcodeScannerProps {
   ean: string
   onEanChange: (ean: string) => void
   onBarcodeDetected: (ean: string) => void
+  focusEanSignal?: number
 }
 
 interface ExtendedMediaTrackCapabilities extends MediaTrackCapabilities {
@@ -101,7 +102,9 @@ export function BarcodeScanner({
   ean,
   onEanChange,
   onBarcodeDetected,
+  focusEanSignal = 0,
 }: BarcodeScannerProps) {
+  const eanInputRef = useRef<HTMLInputElement | null>(null)
   const [cameraActive, setCameraActive] = useState(false)
   const [usingNativeDetector, setUsingNativeDetector] = useState(false)
   const [rearCameras, setRearCameras] = useState<MediaDeviceInfo[]>([])
@@ -126,6 +129,13 @@ export function BarcodeScanner({
   useEffect(() => {
     onDetectedRef.current = onBarcodeDetected
   }, [onBarcodeDetected])
+
+  useEffect(() => {
+    if (focusEanSignal > 0) {
+      eanInputRef.current?.focus()
+      eanInputRef.current?.select()
+    }
+  }, [focusEanSignal])
 
   const getActiveTrack = useCallback((): MediaStreamTrack | null => {
     if (nativeStreamRef.current) {
@@ -579,6 +589,7 @@ export function BarcodeScanner({
       <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
         <div className="relative flex-1">
           <input
+            ref={eanInputRef}
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
