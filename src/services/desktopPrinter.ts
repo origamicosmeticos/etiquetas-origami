@@ -1,6 +1,8 @@
+const PRINT_IFRAME_ID = 'origami-print-frame'
+
 /**
  * Imprime uma lista de canvases 80mm (cada um contendo 1 ou 2 etiquetas lado a lado)
- * usando o driver de impressão do sistema operacional (ex.: Elgin i9 USB no Windows).
+ * usando o driver de impressão do sistema operacional (ex.: Epson TM-T20 / Elgin i9 no Windows).
  * Dica: no Chrome com a flag `--kiosk-printing`, a impressão é enviada sem abrir diálogo.
  */
 export async function printDualCanvasesViaWindows(
@@ -10,19 +12,23 @@ export async function printDualCanvasesViaWindows(
 
   const dataUrls = canvases.map((c) => c.toDataURL('image/png'))
 
-  const iframe = document.createElement('iframe')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.setAttribute('aria-hidden', 'true')
-  document.body.appendChild(iframe)
+  // Reutiliza um único iframe persistente para evitar remoção antes do spooler concluir
+  let iframe = document.getElementById(PRINT_IFRAME_ID) as HTMLIFrameElement | null
+  if (!iframe) {
+    iframe = document.createElement('iframe')
+    iframe.id = PRINT_IFRAME_ID
+    iframe.style.position = 'fixed'
+    iframe.style.left = '-10000px'
+    iframe.style.top = '0'
+    iframe.style.width = '80mm'
+    iframe.style.height = '80mm'
+    iframe.style.border = '0'
+    iframe.setAttribute('aria-hidden', 'true')
+    document.body.appendChild(iframe)
+  }
 
   const doc = iframe.contentDocument || iframe.contentWindow?.document
   if (!doc || !iframe.contentWindow) {
-    iframe.remove()
     throw new Error('Não foi possível preparar a impressão no navegador.')
   }
 
@@ -75,7 +81,6 @@ export async function printDualCanvasesViaWindows(
 </html>`)
   doc.close()
 
-  // Aguarda todas as imagens carregarem no iframe antes de imprimir
   const imgs = Array.from(doc.querySelectorAll('img'))
   await Promise.all(
     imgs.map((img) =>
@@ -88,10 +93,10 @@ export async function printDualCanvasesViaWindows(
     )
   )
 
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+
   iframe.contentWindow.focus()
   iframe.contentWindow.print()
-
-  window.setTimeout(() => {
-    iframe.remove()
-  }, 1500)
 }
