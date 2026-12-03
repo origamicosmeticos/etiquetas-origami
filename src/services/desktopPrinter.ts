@@ -41,7 +41,6 @@ export async function printDualCanvasesViaWindows(
     <title>Origami Etiquetas</title>
     <style>
       @page {
-        size: 80mm auto;
         margin: 0;
       }
       * {
@@ -50,12 +49,12 @@ export async function printDualCanvasesViaWindows(
         padding: 0;
       }
       html, body {
-        width: 80mm;
+        width: 72mm;
         background: #fff;
       }
       .strip {
         width: 72mm;
-        margin: 0 auto 2mm auto;
+        margin: 0 0 2mm 0;
         page-break-inside: avoid;
         break-inside: avoid;
       }
