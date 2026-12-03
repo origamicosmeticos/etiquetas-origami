@@ -17,3 +17,40 @@
   object-fit: cover !important;
   border-radius: 0.75rem;
 }
+
+#origami-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  #origami-print-root {
+    display: block !important;
+    width: 72mm;
+    background: #ffffff;
+  }
+
+  #origami-print-root .origami-strip {
+    width: 72mm;
+    margin: 0 0 2mm 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  #origami-print-root .origami-strip:last-child {
+    margin-bottom: 0;
+  }
+
+  #origami-print-root img {
+    display: block;
+    width: 72mm;
+    height: auto;
+  }
+}

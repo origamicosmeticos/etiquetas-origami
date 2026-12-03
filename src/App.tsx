@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FileSpreadsheet } from 'lucide-react'
 import { Header } from './components/Header'
 import { BatchBanner } from './components/BatchBanner'
 import { BatchModal } from './components/BatchModal'
@@ -33,6 +34,7 @@ import {
   createDual80mmCanvas,
   createRenderedLabelCanvas,
 } from './utils/labelCanvas'
+import { parseSpreadsheetToBatchItems } from './utils/spreadsheetImport'
 
 interface ToastState {
   id: number
@@ -74,6 +76,7 @@ export function App() {
 
   const [toast, setToast] = useState<ToastState | null>(null)
   const lookupSeqRef = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const isDesktop80 = settings.printerMode === 'desktop_80_2col'
 
@@ -378,6 +381,35 @@ export function App() {
     }
   }
 
+  const handleImportSpreadsheet = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    try {
+      const imported = await parseSpreadsheetToBatchItems(file, store)
+      if (imported.length === 0) {
+        showToast(
+          'Nenhum produto com EAN válido encontrado no arquivo.',
+          'error'
+        )
+        return
+      }
+      setBatchItems((prev) => [...prev, ...imported])
+      setBatchModalOpen(true)
+      showToast(
+        `${imported.length} ${imported.length === 1 ? 'item importado' : 'itens importados'} da planilha!`,
+        'success'
+      )
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Erro ao ler a planilha.'
+      showToast(msg, 'error')
+    }
+  }
+
   return (
     <div className="min-h-dvh bg-[#FAFAFA] pb-10">
       <Header
@@ -406,6 +438,26 @@ export function App() {
           totalLabels={totalPendingLabels}
           onOpenBatch={() => setBatchModalOpen(true)}
         />
+
+        <div className="px-3 pt-2.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls,.txt"
+            onChange={(e) => {
+              void handleImportSpreadsheet(e)
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white text-xs font-bold text-neutral-700 shadow-2xs transition-colors hover:bg-neutral-50 active:scale-[0.99]"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            Importar Tabela de Preços (CSV / Excel)
+          </button>
+        </div>
       </div>
 
       <main className="mx-auto max-w-lg space-y-3 px-3 pt-3 lg:grid lg:max-w-4xl lg:grid-cols-12 lg:items-start lg:gap-4 lg:space-y-0">

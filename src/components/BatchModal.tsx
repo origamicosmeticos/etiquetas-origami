@@ -156,7 +156,9 @@ export function BatchModal({
         await printDualCanvasesViaWindows(strips)
 
         for (const item of selectedItems) {
-          await markBatchItemPrinted(item.id)
+          if (!String(item.id).startsWith('local-')) {
+            await markBatchItemPrinted(item.id)
+          }
           onItemPrinted(item.id)
         }
 
@@ -216,7 +218,9 @@ export function BatchModal({
         }
 
         if (completedItemCopies === qty && !cancelledRef.current) {
-          await markBatchItemPrinted(item.id)
+          if (!String(item.id).startsWith('local-')) {
+            await markBatchItemPrinted(item.id)
+          }
           onItemPrinted(item.id)
         }
       }
