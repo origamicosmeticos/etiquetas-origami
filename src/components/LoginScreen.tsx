@@ -64,7 +64,6 @@ export function LoginScreen() {
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="ex: lojas@origami.com"
               className="h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm font-medium text-neutral-900 outline-none focus:border-neutral-900"
               disabled={loading}
             />
