@@ -6,8 +6,9 @@ import { BatchModal } from './components/BatchModal'
 import { BarcodeScanner } from './components/BarcodeScanner'
 import { LabelForm } from './components/LabelForm'
 import { LabelPreview } from './components/LabelPreview'
+import { LoginScreen } from './components/LoginScreen'
 import { SettingsModal } from './components/SettingsModal'
-import { isSupabaseConfigured } from './lib/supabase'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   bluetoothPrinter,
   isWebBluetoothSupported,
@@ -43,6 +44,10 @@ interface ToastState {
 }
 
 export function App() {
+  const [authChecking, setAuthChecking] = useState(isSupabaseConfigured)
+  const [userEmail, setUserEmail] = useState<string | null>(null)
+  const [batchSyncError, setBatchSyncError] = useState<string | null>(null)
+
   const [store, setStore] = useState<StoreCode>(() => getStoredStore())
   const [settings, setSettings] = useState<PrinterSettings>(() =>
     getPrinterSettings()
@@ -99,16 +104,58 @@ export function App() {
     return unsubscribe
   }, [showToast])
 
-  // Consulta lotes pendentes ao abrir ou trocar de loja
+  // Autenticação Supabase Auth (mantém sessão salva automaticamente no aparelho)
   useEffect(() => {
+    if (!supabase) {
+      setAuthChecking(false)
+      return
+    }
     let active = true
-    fetchPendingBatches(store).then((items) => {
-      if (active) setBatchItems(items)
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return
+        setUserEmail(data.session?.user?.email ?? null)
+        setAuthChecking(false)
+      })
+      .catch(() => {
+        if (!active) return
+        setAuthChecking(false)
+      })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+      setUserEmail(session?.user?.email ?? null)
+      setAuthChecking(false)
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  const reloadPendingBatches = useCallback(async (targetStore: StoreCode) => {
+    const res = await fetchPendingBatches(targetStore)
+    setBatchItems(res.items)
+    setBatchSyncError(res.error ?? null)
+  }, [])
+
+  // Consulta lotes pendentes ao abrir, logar ou trocar de loja
+  useEffect(() => {
+    if (isSupabaseConfigured && !userEmail) return
+    let active = true
+    fetchPendingBatches(store).then((res) => {
+      if (!active) return
+      setBatchItems(res.items)
+      setBatchSyncError(res.error ?? null)
     })
     return () => {
       active = false
     }
-  }, [store])
+  }, [store, userEmail])
 
   const totalPendingLabels = useMemo(
     () =>
@@ -410,6 +457,25 @@ export function App() {
     }
   }
 
+  const handleSignOut = async () => {
+    if (!supabase) return
+    await supabase.auth.signOut()
+    setSettingsModalOpen(false)
+    setBatchItems([])
+  }
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#FAFAFA] text-sm font-bold text-neutral-500">
+        Carregando Origami Etiquetas...
+      </div>
+    )
+  }
+
+  if (isSupabaseConfigured && !userEmail) {
+    return <LoginScreen />
+  }
+
   return (
     <div className="min-h-dvh bg-[#FAFAFA] pb-10">
       <Header
@@ -429,6 +495,23 @@ export function App() {
             Modo offline/local: configure <code className="font-mono font-bold">.env</code> com{' '}
             <code className="font-mono font-bold">VITE_SUPABASE_URL</code> e{' '}
             <code className="font-mono font-bold">VITE_SUPABASE_ANON_KEY</code> para sincronizar com o Supabase.
+          </div>
+        </div>
+      )}
+
+      {batchSyncError && (
+        <div className="mx-auto max-w-lg px-3 pt-2.5 lg:max-w-4xl">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+            <span>
+              Sem conexão com a fila do ERP agora ({batchSyncError}).
+            </span>
+            <button
+              type="button"
+              onClick={() => void reloadPendingBatches(store)}
+              className="shrink-0 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-700"
+            >
+              Tentar novamente
+            </button>
           </div>
         </div>
       )}
@@ -536,6 +619,8 @@ export function App() {
         settings={settings}
         btConnected={btConnected}
         btDeviceName={btDeviceName}
+        userEmail={userEmail}
+        onSignOut={() => void handleSignOut()}
         onUpdate={handleUpdateSettings}
         onClose={() => setSettingsModalOpen(false)}
       />

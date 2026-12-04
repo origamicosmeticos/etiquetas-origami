@@ -184,8 +184,8 @@ export async function upsertCatalogItem(
 
 export async function fetchPendingBatches(
   store: StoreCode
-): Promise<BatchQueueItem[]> {
-  if (!supabase) return []
+): Promise<{ items: BatchQueueItem[]; error?: string }> {
+  if (!supabase) return { items: [] }
   const { data, error } = await supabase
     .from('fila_impressao_lotes')
     .select(
@@ -196,20 +196,25 @@ export async function fetchPendingBatches(
     .order('lote_nome', { ascending: true })
     .order('id', { ascending: true })
 
-  if (error || !data) return []
+  if (error) {
+    return { items: [], error: error.message }
+  }
+  if (!data) return { items: [] }
 
-  return data.map((row) => ({
-    id: row.id,
-    lote_nome: String(row.lote_nome ?? 'Lote ERP'),
-    loja_destino: row.loja_destino as StoreCode,
-    ean: String(row.ean ?? ''),
-    descricao: String(row.descricao ?? ''),
-    preco: Number(row.preco ?? 0),
-    is_promo: Boolean(row.is_promo),
-    quantidade: Math.max(1, Number(row.quantidade ?? 1)),
-    status: String(row.status ?? 'pendente'),
-    created_at: row.created_at ?? undefined,
-  }))
+  return {
+    items: data.map((row) => ({
+      id: row.id,
+      lote_nome: String(row.lote_nome ?? 'Lote ERP'),
+      loja_destino: row.loja_destino as StoreCode,
+      ean: String(row.ean ?? ''),
+      descricao: String(row.descricao ?? ''),
+      preco: Number(row.preco ?? 0),
+      is_promo: Boolean(row.is_promo),
+      quantidade: Math.max(1, Number(row.quantidade ?? 1)),
+      status: String(row.status ?? 'pendente'),
+      created_at: row.created_at ?? undefined,
+    })),
+  }
 }
 
 export async function markBatchItemPrinted(

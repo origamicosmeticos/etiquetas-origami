@@ -1,4 +1,4 @@
-import { Bluetooth, Minus, Monitor, Plus, X } from 'lucide-react'
+import { Bluetooth, LogOut, Minus, Monitor, Plus, X } from 'lucide-react'
 import type { PrinterSettings } from '../types/label'
 
 interface SettingsModalProps {
@@ -6,6 +6,8 @@ interface SettingsModalProps {
   settings: PrinterSettings
   btConnected: boolean
   btDeviceName: string
+  userEmail?: string | null
+  onSignOut?: () => void
   onUpdate: (next: PrinterSettings) => void
   onClose: () => void
 }
@@ -15,6 +17,8 @@ export function SettingsModal({
   settings,
   btConnected,
   btDeviceName,
+  userEmail,
+  onSignOut,
   onUpdate,
   onClose,
 }: SettingsModalProps) {
@@ -205,10 +209,26 @@ export function SettingsModal({
           )}
         </div>
 
+        {userEmail && onSignOut && (
+          <div className="mt-4 flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs">
+            <span className="truncate font-medium text-neutral-600">
+              Logado como <strong className="text-neutral-900">{userEmail}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="ml-2 flex shrink-0 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sair
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={onClose}
-          className="mt-6 h-12 w-full rounded-2xl bg-neutral-900 text-sm font-extrabold text-white active:scale-98"
+          className="mt-5 h-12 w-full rounded-2xl bg-neutral-900 text-sm font-extrabold text-white active:scale-98"
         >
           Concluído
         </button>
