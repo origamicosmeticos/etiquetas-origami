@@ -91,24 +91,24 @@ function drawLabelInRegion(
 
   // 1. Tarja preta "OFERTA" (se ativo)
   if (data.is_promo) {
-    const bannerH = compact ? 22 : 26
+    const bannerH = compact ? 20 : 24
     ctx.fillStyle = '#000000'
     ctx.fillRect(offsetX + sidePad, cursorY, usableWidth, bannerH)
 
     ctx.fillStyle = '#FFFFFF'
-    ctx.font = `800 ${compact ? 14 : 17}px system-ui, -apple-system, sans-serif`
+    ctx.font = `800 ${compact ? 13 : 16}px system-ui, -apple-system, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText('OFERTA', centerX, cursorY + bannerH / 2 + 1)
 
-    cursorY += bannerH + (compact ? 4 : 5)
+    cursorY += bannerH + 4
   }
 
   // 2. Descrição opcional (MAIÚSCULO, máx. 2 linhas sem cortar palavras)
   const descTrimmed = data.descricao.trim()
   if (descTrimmed) {
-    const descFontSize = compact ? 14 : 18
-    const lineHeight = compact ? 16 : 20
+    const descFontSize = compact ? 13 : 16
+    const lineHeight = compact ? 15 : 18
     ctx.fillStyle = '#000000'
     ctx.font = `700 ${descFontSize}px system-ui, -apple-system, sans-serif`
     ctx.textAlign = 'center'
@@ -119,30 +119,21 @@ function drawLabelInRegion(
       ctx.fillText(line, centerX, cursorY)
       cursorY += lineHeight
     }
-    cursorY += 3
+    cursorY += 4
   } else if (!data.is_promo) {
-    cursorY += 8
+    cursorY += 4
   }
 
-  // 3. Preço na base com margem inferior segura de 16px
-  const priceText = `R$ ${formatBRLValue(data.preco)}`
   const priceBottomY = regionHeight - SAFE_BOTTOM_MARGIN
-  const priceFontSize = compact ? 32 : 42
-  ctx.fillStyle = '#000000'
-  ctx.font = `900 ${priceFontSize}px system-ui, -apple-system, sans-serif`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'bottom'
-  ctx.fillText(priceText, centerX, priceBottomY)
 
-  const priceTopY = priceBottomY - (compact ? 35 : 44)
-
-  // 4. Código de barras no espaço central disponível
+  // 3. Código de barras compacto logo abaixo da descrição (libera espaço para preço gigante)
   const cleanEan = data.ean.replace(/\D/g, '')
-  const availableBarcodeH = Math.max(42, priceTopY - cursorY - 4)
-  const digitFontSize = compact ? 13 : 15
+  const minPriceReserve = compact ? 64 : 84
+  const maxBarcodeH = Math.max(46, priceBottomY - cursorY - minPriceReserve)
+  const digitFontSize = compact ? 12 : 13
   const barHeight = Math.max(
     28,
-    Math.min(compact ? 64 : 72, availableBarcodeH - digitFontSize - 6)
+    Math.min(compact ? 36 : 42, maxBarcodeH - digitFontSize - 6)
   )
 
   if (cleanEan.length > 0) {
@@ -155,9 +146,10 @@ function drawLabelInRegion(
       const drawW = Math.round(barcodeCanvas.width * scale)
       const drawH = Math.round(barcodeCanvas.height * scale)
       const drawX = Math.round(centerX - drawW / 2)
-      const drawY = Math.round(cursorY + (availableBarcodeH - drawH) / 2)
+      const drawY = Math.round(cursorY)
 
       ctx.drawImage(barcodeCanvas, drawX, drawY, drawW, drawH)
+      cursorY += drawH + 4
     }
   } else {
     ctx.fillStyle = '#9CA3AF'
@@ -167,9 +159,48 @@ function drawLabelInRegion(
     ctx.fillText(
       'DIGITE OU BIPE UM EAN',
       centerX,
-      cursorY + availableBarcodeH / 2
+      cursorY + maxBarcodeH / 2
     )
+    cursorY += maxBarcodeH
   }
+
+  // 4. Preço gigante na base ("R$" menor + valor grande centralizados juntos)
+  const availablePriceH = Math.max(36, priceBottomY - cursorY)
+  const valueText = formatBRLValue(data.preco)
+  const currencyText = 'R$'
+
+  let valueFontSize = Math.min(compact ? 54 : 74, Math.floor(availablePriceH * 0.92))
+  let currencyFontSize = Math.max(14, Math.round(valueFontSize * 0.34))
+  let gap = compact ? 4 : 6
+
+  const measurePriceBlock = () => {
+    ctx.font = `800 ${currencyFontSize}px system-ui, -apple-system, sans-serif`
+    const cw = ctx.measureText(currencyText).width
+    ctx.font = `900 ${valueFontSize}px system-ui, -apple-system, sans-serif`
+    const vw = ctx.measureText(valueText).width
+    return { cw, vw, total: cw + gap + vw }
+  }
+
+  let metrics = measurePriceBlock()
+  while (metrics.total > usableWidth && valueFontSize > 24) {
+    valueFontSize -= 2
+    currencyFontSize = Math.max(13, Math.round(valueFontSize * 0.34))
+    gap = compact ? 3 : 5
+    metrics = measurePriceBlock()
+  }
+
+  const startX = Math.round(centerX - metrics.total / 2)
+  ctx.fillStyle = '#000000'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'bottom'
+
+  // "R$" menor alinhado próximo à base dos dígitos grandes
+  ctx.font = `800 ${currencyFontSize}px system-ui, -apple-system, sans-serif`
+  ctx.fillText(currencyText, startX, priceBottomY - Math.round(valueFontSize * 0.14))
+
+  // Valor gigante em negrito
+  ctx.font = `900 ${valueFontSize}px system-ui, -apple-system, sans-serif`
+  ctx.fillText(valueText, Math.round(startX + metrics.cw + gap), priceBottomY)
 }
 
 function tryRenderBarcode(
