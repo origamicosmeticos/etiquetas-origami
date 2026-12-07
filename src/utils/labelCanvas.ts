@@ -164,13 +164,17 @@ function drawLabelInRegion(
     cursorY += maxBarcodeH
   }
 
-  // 4. Preço gigante na base ("R$" menor + valor grande centralizados juntos)
+  // 4. Preço gigante na base ("R$" menor + valor grande preenchendo o espaço)
   const availablePriceH = Math.max(36, priceBottomY - cursorY)
   const valueText = formatBRLValue(data.preco)
   const currencyText = 'R$'
 
-  let valueFontSize = Math.min(compact ? 54 : 74, Math.floor(availablePriceH * 0.92))
-  let currencyFontSize = Math.max(14, Math.round(valueFontSize * 0.34))
+  // Dígitos ocupam ~72% do em-square, então podemos usar até ~1.12x a altura útil
+  let valueFontSize = Math.min(
+    compact ? 78 : 108,
+    Math.floor(availablePriceH * 1.12)
+  )
+  let currencyFontSize = Math.max(14, Math.round(valueFontSize * 0.3))
   let gap = compact ? 4 : 6
 
   const measurePriceBlock = () => {
@@ -184,7 +188,7 @@ function drawLabelInRegion(
   let metrics = measurePriceBlock()
   while (metrics.total > usableWidth && valueFontSize > 24) {
     valueFontSize -= 2
-    currencyFontSize = Math.max(13, Math.round(valueFontSize * 0.34))
+    currencyFontSize = Math.max(13, Math.round(valueFontSize * 0.3))
     gap = compact ? 3 : 5
     metrics = measurePriceBlock()
   }
